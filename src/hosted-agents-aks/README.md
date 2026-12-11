@@ -3,6 +3,13 @@
 A code-only demo of the [December 2026 BYO-AKS public preview](https://devblogs.microsoft.com/foundry/hosted-agents-on-your-own-aks-public-preview/).
 You run the Task targets below; authoring this sample does not create resources.
 
+## Architecture diagram
+
+![Foundry hosted agents on your own AKS](../../assets/foundry-hosted-agents-aks.svg)
+
+[Editable Excalidraw source](../../assets/foundry-hosted-agents-aks.excalidraw).
+Open the source file in [Microsoft Excalidraw](https://aka.ms/excalidraw).
+
 ## What the audience sees
 
 Ask **"How many WIDGET-001 units do we have?"** through the Foundry endpoint.

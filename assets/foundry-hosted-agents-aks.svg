@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1620" viewBox="0 0 2000 1620" role="img" aria-labelledby="diagram-title diagram-description">
+<title id="diagram-title">Foundry hosted agents on your own AKS</title>
+<desc id="diagram-description">Editable Excalidraw architecture preview. Foundry routes an authenticated request to a VM-isolated Agent Framework session on AKS. The agent calls a Foundry model and a private Entra-authenticated inventory API. Operator-run Terraform and Task manage delivery.</desc>
+<rect width="2000" height="1620" fill="#ffffff"/>
+<defs>
+<marker id="head-000000" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M2 2 L10 6 L2 10" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="head-0078D4" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M2 2 L10 6 L2 10" fill="none" stroke="#0078D4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="head-107C10" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M2 2 L10 6 L2 10" fill="none" stroke="#107C10" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="head-495057" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M2 2 L10 6 L2 10" fill="none" stroke="#495057" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="head-5C2D91" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M2 2 L10 6 L2 10" fill="none" stroke="#5C2D91" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="36" font-weight="600" text-anchor="start">
+<tspan x="60" y="66.0">Foundry hosted agents on your own AKS</tspan>
+</text>
+<rect x="60" y="140" width="1880" height="120" rx="12" fill="#CFE4FA" stroke="#0078D4" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="400" text-anchor="middle">
+<tspan x="1000.0" y="194.5">Foundry manages the agent API, versions and sessions. You operate the AKS compute.</tspan>
+<tspan x="1000.0" y="222.0">The internal inventory API stays private; model inference still runs in Foundry, outside AKS.</tspan>
+</text>
+<rect x="340" y="310" width="410" height="740" rx="12" fill="none" stroke="#0078D4" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="600" text-anchor="start">
+<tspan x="365" y="353.0">Microsoft-managed services</tspan>
+</text>
+<rect x="800" y="310" width="1140" height="740" rx="12" fill="none" stroke="#107C10" stroke-width="3"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="600" text-anchor="start">
+<tspan x="830" y="353.0">Your AKS cluster / VNet  |  Standard tier + CNI Overlay + Cilium</tspan>
+</text>
+<rect x="830" y="420" width="1080" height="210" rx="12" fill="none" stroke="#0078D4" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="start">
+<tspan x="850" y="453.0">foundry-system  |  Installed and maintained by Foundry</tspan>
+</text>
+<rect x="830" y="670" width="510" height="350" rx="12" fill="none" stroke="#107C10" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="start">
+<tspan x="850" y="708.0">Dedicated sandbox user pool</tspan>
+<tspan x="850" y="730.5">Azure Linux + Kata VM isolation</tspan>
+</text>
+<rect x="1400" y="670" width="510" height="350" rx="12" fill="none" stroke="#107C10" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="start">
+<tspan x="1420" y="703.0">Private service / system pool</tspan>
+</text>
+<rect x="60" y="1230" width="1880" height="350" rx="12" fill="none" stroke="#495057" stroke-width="2" stroke-dasharray="9 7"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="400" text-anchor="start">
+<tspan x="90" y="1272.0">Operator-run delivery + supporting resources  |  Separate from the request path</tspan>
+</text>
+<path d="M 300 480 L 360 480" fill="none" stroke="#0078D4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#head-0078D4)"/>
+<path d="M 730 540 L 840 540" fill="none" stroke="#0078D4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#head-0078D4)"/>
+<path d="M 1250 620 L 1250 650 L 1325 650 L 1325 760 L 1180 760 L 1180 770" fill="none" stroke="#0078D4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#head-0078D4)"/>
+<path d="M 840 900 L 730 900" fill="none" stroke="#0078D4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-start="url(#head-0078D4)" marker-end="url(#head-0078D4)"/>
+<path d="M 1330 830 L 1370 830 L 1370 560 L 1420 560" fill="none" stroke="#5C2D91" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7" marker-start="url(#head-5C2D91)" marker-end="url(#head-5C2D91)"/>
+<path d="M 1330 930 L 1380 930 L 1380 795 L 1410 795" fill="none" stroke="#107C10" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-start="url(#head-107C10)" marker-end="url(#head-107C10)"/>
+<path d="M 1655 860 L 1655 890" fill="none" stroke="#107C10" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-start="url(#head-107C10)" marker-end="url(#head-107C10)"/>
+<path d="M 360 580 L 320 580 L 320 830 L 300 830" fill="none" stroke="#0078D4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#head-0078D4)"/>
+<path d="M 620 1425 L 720 1425" fill="none" stroke="#495057" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7" marker-end="url(#head-495057)"/>
+<rect x="60" y="400" width="230" height="160" rx="12" fill="#CFE4FA" stroke="#0078D4" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="175.0" y="475.5">1  Presenter / client</tspan>
+<tspan x="175.0" y="498.0">Ask about WIDGET-001</tspan>
+</text>
+<rect x="370" y="440" width="350" height="170" rx="12" fill="#CFE4FA" stroke="#0078D4" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="545.0" y="509.25">2  Foundry Agent Service</tspan>
+<tspan x="545.0" y="531.75">Responses API / account + project</tspan>
+<tspan x="545.0" y="554.25">Versions + session lifecycle</tspan>
+</text>
+<rect x="370" y="780" width="350" height="180" rx="12" fill="#CFE4FA" stroke="#0078D4" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="middle">
+<tspan x="545.0" y="865.0">Foundry model deployment</tspan>
+<tspan x="545.0" y="890.0">Inference runs outside AKS</tspan>
+</text>
+<rect x="850" y="500" width="420" height="110" rx="12" fill="#CFE4FA" stroke="#0078D4" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="1060.0" y="550.5">3  foundry-router</tspan>
+<tspan x="1060.0" y="573.0">Routes to the agent session</tspan>
+</text>
+<rect x="1430" y="500" width="450" height="110" rx="12" fill="#E8DAEF" stroke="#5C2D91" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="1655.0" y="550.5">5  Foundry token service</tspan>
+<tspan x="1655.0" y="573.0">Agent identity access tokens</tspan>
+</text>
+<rect x="850" y="780" width="470" height="200" rx="12" fill="#DFF6DD" stroke="#107C10" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="middle">
+<tspan x="1085.0" y="862.5">4  VM-isolated agent session</tspan>
+<tspan x="1085.0" y="887.5">Python / Agent Framework</tspan>
+<tspan x="1085.0" y="912.5">get_inventory(SKU)</tspan>
+</text>
+<rect x="1420" y="740" width="470" height="110" rx="12" fill="#DFF6DD" stroke="#107C10" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="1655.0" y="790.5">6  Internal load balancer</tspan>
+<tspan x="1655.0" y="813.0">HTTPS 10.42.1.4:443</tspan>
+</text>
+<rect x="1420" y="900" width="470" height="110" rx="12" fill="#DFF6DD" stroke="#107C10" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="1655.0" y="950.5">7  Inventory API</tspan>
+<tspan x="1655.0" y="973.0">Entra JWT + Inventory.Read role</tspan>
+</text>
+<rect x="60" y="720" width="230" height="220" rx="12" fill="#DFF6DD" stroke="#107C10" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="175.0" y="803.0">Result evidence</tspan>
+<tspan x="175.0" y="825.5">17 units / Seattle-demo</tspan>
+<tspan x="175.0" y="848.0">API pod + call ID</tspan>
+<tspan x="175.0" y="870.5">Match against AKS logs</tspan>
+</text>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="start">
+<tspan x="65" y="331.0">Entra-authenticated</tspan>
+<tspan x="65" y="351.0">HTTPS request</tspan>
+</text>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="start">
+<tspan x="390" y="701.0">Agent calls the model using</tspan>
+<tspan x="390" y="721.0">its current Entra agent identity</tspan>
+</text>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">
+<tspan x="1430" y="649.0">API scope: api://&lt;inventory-app-id&gt;/.default</tspan>
+</text>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="start">
+<tspan x="830" y="1098.0">Return path: API data -&gt; agent -&gt; Foundry -&gt; presenter.</tspan>
+<tspan x="830" y="1120.5">Correlate call_id, api_pod and caller_object_id; only synthetic inventory is used.</tspan>
+</text>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="start">
+<tspan x="65" y="1098.0">Private API does not mean private-everywhere.</tspan>
+<tspan x="65" y="1120.5">This demo uses public Foundry ingress and public ACR endpoints.</tspan>
+</text>
+<rect x="90" y="1340" width="520" height="170" rx="12" fill="#F3F2F1" stroke="#495057" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="350.0" y="1409.25">Operator-run Task + Terraform</tspan>
+<tspan x="350.0" y="1431.75">infra/ provisions the platform</tspan>
+<tspan x="350.0" y="1454.25">release/ versions the hosted agent</tspan>
+</text>
+<rect x="730" y="1340" width="520" height="170" rx="12" fill="#F3F2F1" stroke="#495057" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="990.0" y="1409.25">Azure Container Registry</tspan>
+<tspan x="990.0" y="1431.75">Remote Linux/AMD64 builds</tspan>
+<tspan x="990.0" y="1454.25">Agent + API images pinned by digest</tspan>
+</text>
+<rect x="1370" y="1340" width="540" height="170" rx="12" fill="#F3F2F1" stroke="#495057" stroke-width="2"/>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" text-anchor="middle">
+<tspan x="1640.0" y="1409.25">Session snapshot storage</tspan>
+<tspan x="1640.0" y="1431.75">Customer-owned StorageV2</tspan>
+<tspan x="1640.0" y="1454.25">Separate workload managed identity</tspan>
+</text>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">
+<tspan x="677.5" y="1376.0">Builds</tspan>
+</text>
+<text fill="#000000" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" text-anchor="start">
+<tspan x="90" y="1542.0">Foundry account, AKS, ACR and session storage share the operator-selected subscription and region. No Azure operations are implied by this diagram.</tspan>
+</text>
+</svg>
