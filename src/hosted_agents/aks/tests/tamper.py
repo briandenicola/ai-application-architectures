@@ -4,36 +4,37 @@ import io
 import json
 import sys
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "api"))
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-import auth
-from test_auth import AuthTests
+import demo
+from test_demo import DemoTests
 
 
 def main():
-    source = (ROOT / "api" / "auth.py").read_text(encoding="utf-8")
+    source = (ROOT / "demo.py").read_text(encoding="utf-8")
     mutations = (
         (
-            "application-role-check",
-            '"Inventory.Read" not in roles',
-            "False",
-            "test_rejects_missing_role",
+            "completed-response-check",
+            'if response.get("status") != "completed":',
+            "if False:",
+            "test_failed_response_with_text_is_rejected",
         ),
         (
-            "jwt-audience-check",
-            'options={"require":',
-            'options={"verify_aud": False, "require":',
-            "test_rejects_wrong_audience",
+            "image-digest-check",
+            'if result["definition"]["container_configuration"]["image"] != image:',
+            "if False:",
+            "test_active_version_with_wrong_image_is_rejected",
         ),
         (
-            "jwt-signature-check",
-            'options={"require":',
-            'options={"verify_signature": False, "require":',
-            "test_rejects_bad_signature",
+            "pinned-session-check",
+            'if result.get("agent_session_id") != session_id:',
+            "if False:",
+            "test_invocation_pins_version_and_rejects_wrong_session",
         ),
     )
     evidence = []
@@ -41,15 +42,16 @@ def main():
         if source.count(old) != 1:
             raise RuntimeError(f"Mutation target changed: {name}. Update the tamper test.")
         try:
-            exec(compile(source.replace(old, new), str(ROOT / "api" / "auth.py"), "exec"), auth.__dict__)
-            result = unittest.TextTestRunner(stream=io.StringIO()).run(
-                unittest.TestSuite([AuthTests(test)])
-            )
+            exec(compile(source.replace(old, new), str(ROOT / "demo.py"), "exec"), demo.__dict__)
+            with redirect_stdout(io.StringIO()):
+                result = unittest.TextTestRunner(stream=io.StringIO()).run(
+                    unittest.TestSuite([DemoTests(test)])
+                )
             if len(result.failures) != 1 or result.errors:
                 raise RuntimeError(f"The {name} mutation was not caught by its test.")
         finally:
-            exec(compile(source, str(ROOT / "api" / "auth.py"), "exec"), auth.__dict__)
-        restored = unittest.TextTestRunner().run(unittest.TestSuite([AuthTests(test)]))
+            exec(compile(source, str(ROOT / "demo.py"), "exec"), demo.__dict__)
+        restored = unittest.TextTestRunner().run(unittest.TestSuite([DemoTests(test)]))
         if not restored.wasSuccessful():
             raise RuntimeError(f"The restored {name} check did not pass.")
         evidence.append({"guard": name, "mutation_caught": True, "restored_passed": True})

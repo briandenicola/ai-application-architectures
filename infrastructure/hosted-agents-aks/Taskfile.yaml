@@ -1,83 +1,386 @@
 version: '3'
 
-dotenv: ['.env']
+set: [errexit, nounset, pipefail]
 
 vars:
-  SKU: "Standard_D8as_v5"
-  DEFAULT_COUNT: 2 
-  DEFAULT_TAG: "Foundry with AKS Cluster Hosting"
-  DEFAULT_REGION: "canadacentral"
-  DEPLOY_PROMETHEUS: false
+  DEFAULT_REGION: canadacentral
+  SRC: '{{.TASKFILE_DIR}}/../../src/hosted_agents/aks'
+  VENV_PYTHON: '{{.SRC}}/.venv/{{if eq OS "windows"}}Scripts/python.exe{{else}}bin/python{{end}}'
 
 tasks:
   default:
     cmds:
       - task --list
+
   up:
-    desc: Creates a {{.TAGS}} 
+    desc: Provision the platform in a region workspace, then get AKS credentials
     cmds:
-    - terraform workspace new {{.REGION}} || true
-    - terraform workspace select {{.REGION}}
-    - terraform init
-    - task: apply
-      vars:
-        REGION: '{{.REGION}}'
-        TAGS: '{{.TAG_FOR_RUN}}'
-        NODE_COUNT: '{{default .DEFAULT_COUNT .COUNT }}'
-    - task: creds
-    vars: 
-      REGION: '{{default .DEFAULT_REGION (split " " .CLI_ARGS)._0}}'
-      TAG_FOR_RUN: '{{default .DEFAULT_TAG .TAGS }}'
-      NODE_COUNT: '{{default .DEFAULT_COUNT .COUNT }}'
-      
+      - terraform init -input=false
+      - terraform workspace select -or-create {{.REGION | shellQuote}}
+      - task: apply
+      - task: creds
+    vars:
+      REGION: '{{default .DEFAULT_REGION .CLI_ARGS}}'
+
+  plan:
+    desc: Preview changes in the currently selected region workspace
+    preconditions:
+      - sh: test "{{.REGION}}" != default
+        msg: Run task up -- region first to select a region workspace.
+    cmds:
+      - terraform plan -compact-warnings -var "region={{.REGION}}"
+    vars:
+      REGION:
+        sh: terraform workspace show
+
   apply:
-    desc: Applies the Terraform templates
+    desc: Apply infrastructure using Terraform defaults and the current region workspace
+    preconditions:
+      - sh: test "{{.REGION}}" != default
+        msg: Run task up -- region first to select a region workspace.
     cmds:
-    - terraform apply -auto-approve -compact-warnings
-        -var "region={{.REGION}}" 
-        -var "vm_size={{.SKU}}"
-        -var "node_count={{.NODE_COUNT}}" 
-        -var "tags={{.TAG_FOR_RUN}}" 
-        -var "enable_managed_offerings={{.DEPLOY_PROMETHEUS}}" 
-    vars: 
-      REGION: '{{default .DEFAULT_REGION (split " " .CLI_ARGS)._0}}'
-      NODE_COUNT: '{{default .DEFAULT_COUNT (split " " .CLI_ARGS)._1 }}'
-      TAG_FOR_RUN: '{{default .DEFAULT_TAG (split " " .CLI_ARGS)._2 }}'
+      - terraform apply -auto-approve -compact-warnings -var "region={{.REGION}}"
+    vars:
+      REGION:
+        sh: terraform workspace show
+
+  context:
+    internal: true
+    vars:
+      PLATFORM: &platform
+        sh: terraform -chdir="{{.TASKFILE_DIR}}" output -json platform
+      WORKSPACE: &workspace
+        sh: terraform -chdir="{{.TASKFILE_DIR}}" workspace show
+      LOCAL: &local '{{.TASKFILE_DIR}}/.local/{{.WORKSPACE}}'
+      ACTIVE_SUBSCRIPTION:
+        sh: az account show --query id -o tsv
+    preconditions:
+      - sh: test "{{.ACTIVE_SUBSCRIPTION}}" = "{{(fromJson .PLATFORM).subscription_id}}"
+        msg: The active Azure CLI subscription does not match this Terraform workspace.
+    cmds:
+      - mkdir -p "{{.LOCAL}}"
 
   creds:
-    desc: Gets AKS credential file
-    cmds:
-    - az aks get-credentials -g {{.RG}} -n {{.AKS}} --overwrite-existing
-    - kubelogin convert-kubeconfig -l azurecli
+    desc: Get cluster credentials from Terraform state into a workspace-local kubeconfig
     vars:
-      RG: 
-        sh: terraform output -raw AKS_RESOURCE_GROUP
-      AKS: 
-        sh: terraform output -raw AKS_CLUSTER_NAME
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+    env:
+      KUBECONFIG: &kubeconfig '{{.LOCAL}}/kubeconfig'
+      SUBSCRIPTION_ID: &subscription '{{(fromJson .PLATFORM).subscription_id}}'
+    cmds:
+      - task: context
+      - az aks get-credentials --subscription "$SUBSCRIPTION_ID"
+          --resource-group "{{(fromJson .PLATFORM).resource_group}}"
+          --name "{{(fromJson .PLATFORM).cluster_name}}"
+          --file "$KUBECONFIG" --overwrite-existing
+      - kubelogin convert-kubeconfig -l azurecli
 
-  down:
-    desc: Destroys all Azure resources and cleans up Terraform
+  deploy:
+    desc: Build in ACR, deploy the private API, register the hosted agent, and grant access
     cmds:
-    - az group list --tag Application="{{.TAG_FOR_DELETE}}" --query "[].name" -o tsv | xargs -ot -n 1 az group delete -y --verbose --no-wait -n  || true
-    - rm -rf terraform.tfstate.d .terraform.lock.hcl .terraform terraform.tfstate terraform.tfstate.backup .terraform.tfstate.lock.info || true
+      - task: creds
+      - task: cluster-check
+      - task: tls
+      - task: build
+      - task: api
+      - task: agent
+      - task: access
+
+  cluster-check:
+    desc: Verify the connected AKS cluster, sandbox pool, and Foundry router
     vars:
-      TAG_FOR_DELETE: '{{default .DEFAULT_TAG .TAGS }}'
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+    env:
+      KUBECONFIG: *kubeconfig
+      SUBSCRIPTION_ID: *subscription
+    cmds:
+      - task: context
+      - |
+        set -eu
+        az aks show --subscription "$SUBSCRIPTION_ID" \
+          --ids "{{(fromJson .PLATFORM).cluster_id}}" -o json > "{{.LOCAL}}/cluster.json"
+        jq -e '
+          .provisioningState == "Succeeded" and .sku.tier == "Standard"
+          and .networkProfile.networkPlugin == "azure"
+          and .networkProfile.networkPluginMode == "overlay"
+          and .networkProfile.networkPolicy == "cilium"
+          and .oidcIssuerProfile.enabled
+          and .securityProfile.workloadIdentity.enabled
+          and (.currentKubernetesVersion | test("^1\\.(3[1-9]|[4-9][0-9])\\."))
+          and .apiServerAccessProfile.disableRunCommand != true
+        ' "{{.LOCAL}}/cluster.json"
+        az aks nodepool show --subscription "$SUBSCRIPTION_ID" \
+          --resource-group "{{(fromJson .PLATFORM).resource_group}}" \
+          --cluster-name "{{(fromJson .PLATFORM).cluster_name}}" \
+          --name sandbox -o json > "{{.LOCAL}}/sandbox.json"
+        jq -e '
+          .provisioningState == "Succeeded" and .mode == "User"
+          and .osSku == "AzureLinux" and .workloadRuntime == "KataVmIsolation"
+          and .count >= 1 and .nodeLabels["agents.ai.azure.com/sandbox-node"] == "true"
+          and (.nodeImageVersion |
+            capture("^AKSAzureLinux-V3katagen2-(?<date>[0-9]{6})\\.(?<day>[0-9]{2})\\.(?<build>[0-9]+)$") |
+            [.date, .day, .build] | map(tonumber)) >= [202608, 14, 0]
+        ' "{{.LOCAL}}/sandbox.json"
+      - kubectl wait nodes -l agents.ai.azure.com/sandbox-node=true --for=condition=Ready --timeout=600s
+      - kubectl -n foundry-system get service foundry-router
+
+  tls:
+    desc: Generate private demo TLS with OpenSSL and extend Foundry CA trust
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+    env:
+      KUBECONFIG: *kubeconfig
+      API_IP: &api-ip '{{(fromJson .PLATFORM).api_ip}}'
+    cmds:
+      - task: context
+      - |
+        set -eu
+        umask 077
+        if [ -f "{{.LOCAL}}/ca.pem" ] || [ -f "{{.LOCAL}}/ca.key" ] || [ -f "{{.LOCAL}}/tls.crt" ] || [ -f "{{.LOCAL}}/tls.key" ]; then
+          test -f "{{.LOCAL}}/ca.pem" && test -f "{{.LOCAL}}/ca.key"
+          test -f "{{.LOCAL}}/tls.crt" && test -f "{{.LOCAL}}/tls.key"
+          openssl verify -CAfile "{{.LOCAL}}/ca.pem" -verify_ip "$API_IP" "{{.LOCAL}}/tls.crt"
+          openssl x509 -in "{{.LOCAL}}/tls.crt" -noout -checkend 86400
+          openssl pkey -in "{{.LOCAL}}/tls.key" -pubout > "{{.LOCAL}}/key.pub"
+          openssl x509 -in "{{.LOCAL}}/tls.crt" -pubkey -noout > "{{.LOCAL}}/cert.pub"
+          cmp "{{.LOCAL}}/key.pub" "{{.LOCAL}}/cert.pub"
+        else
+          openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 30 \
+            -subj "/CN=Inventory demo private CA" \
+            -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign" \
+            -keyout "{{.LOCAL}}/ca.key" -out "{{.LOCAL}}/ca.pem"
+          openssl req -new -newkey rsa:2048 -noenc -sha256 \
+            -subj "/CN=inventory-api" \
+            -keyout "{{.LOCAL}}/tls.key" -out "{{.LOCAL}}/tls.csr"
+          printf 'subjectAltName=IP:%s\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' "$API_IP" > "{{.LOCAL}}/tls.ext"
+          openssl x509 -req -in "{{.LOCAL}}/tls.csr" -sha256 -days 30 \
+            -CA "{{.LOCAL}}/ca.pem" -CAkey "{{.LOCAL}}/ca.key" \
+            -set_serial "0x$(openssl rand -hex 16)" \
+            -extfile "{{.LOCAL}}/tls.ext" -out "{{.LOCAL}}/tls.crt"
+        fi
+        cp "{{.LOCAL}}/ca.pem" "{{.SRC}}/agent/api-ca.pem"
+      - kubectl create namespace inventory-demo --dry-run=client -o yaml |
+          kubectl apply --server-side --field-manager=inventory-demo -f -
+      - kubectl -n inventory-demo create secret tls inventory-tls
+          --cert "{{.LOCAL}}/tls.crt" --key "{{.LOCAL}}/tls.key" --dry-run=client -o yaml |
+          kubectl apply --server-side --field-manager=inventory-demo -f -
+      - |
+        set -eu
+        kubectl -n foundry-system get secret egress-proxy-ca-bundle-extension \
+          --ignore-not-found -o json > "{{.LOCAL}}/existing-ca.json"
+        if [ -s "{{.LOCAL}}/existing-ca.json" ]; then
+          jq -jr '.data["ca-bundle.pem"] // "" | @base64d' "{{.LOCAL}}/existing-ca.json" > "{{.LOCAL}}/bundle.pem"
+        else
+          printf '' > "{{.LOCAL}}/bundle.pem"
+        fi
+        present=$(jq -nrj --rawfile ca "{{.LOCAL}}/ca.pem" --rawfile bundle "{{.LOCAL}}/bundle.pem" '$bundle | contains($ca)')
+        if [ "$present" != true ]; then
+          printf '\n' >> "{{.LOCAL}}/bundle.pem"
+          cat "{{.LOCAL}}/ca.pem" >> "{{.LOCAL}}/bundle.pem"
+          if [ -s "{{.LOCAL}}/existing-ca.json" ]; then
+            jq -n --rawfile bundle "{{.LOCAL}}/bundle.pem" \
+              '{data: {"ca-bundle.pem": ($bundle | @base64)}}' > "{{.LOCAL}}/ca-patch.json"
+            kubectl -n foundry-system patch secret egress-proxy-ca-bundle-extension \
+              --type=merge --patch-file "{{.LOCAL}}/ca-patch.json"
+          else
+            kubectl -n foundry-system create secret generic egress-proxy-ca-bundle-extension \
+              --from-file=ca-bundle.pem="{{.LOCAL}}/bundle.pem" --dry-run=client -o yaml |
+              kubectl apply --server-side --field-manager=inventory-demo -f -
+          fi
+        fi
+
+  build:
+    desc: Build API and agent images remotely in ACR and resolve immutable digests
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+      TAG:
+        sh: git rev-parse --short=12 HEAD
+    env:
+      SUBSCRIPTION_ID: *subscription
+      REGISTRY: '{{(fromJson .PLATFORM).registry_name}}'
+      REGISTRY_SERVER: '{{(fromJson .PLATFORM).registry_server}}'
+    preconditions:
+      - sh: test -f "{{.LOCAL}}/ca.pem" && cmp "{{.LOCAL}}/ca.pem" "{{.SRC}}/agent/api-ca.pem"
+        msg: Run task tls first; this workspace CA must be included in the agent image.
+    cmds:
+      - task: context
+      - az acr build --subscription "$SUBSCRIPTION_ID" --registry "$REGISTRY"
+          --image "inventory-api:{{.TAG}}" --platform linux/amd64 --file Dockerfile "{{.SRC}}/api"
+      - az acr build --subscription "$SUBSCRIPTION_ID" --registry "$REGISTRY"
+          --image "inventory-agent:{{.TAG}}" --platform linux/amd64 --file Dockerfile "{{.SRC}}/agent"
+      - |
+        set -eu
+        api_digest=$(az acr repository show --subscription "$SUBSCRIPTION_ID" \
+          --name "$REGISTRY" --image "inventory-api:{{.TAG}}" --query digest -o json |
+          jq -erj 'select(type == "string" and test("^sha256:[0-9a-f]{64}$"))')
+        agent_digest=$(az acr repository show --subscription "$SUBSCRIPTION_ID" \
+          --name "$REGISTRY" --image "inventory-agent:{{.TAG}}" --query digest -o json |
+          jq -erj 'select(type == "string" and test("^sha256:[0-9a-f]{64}$"))')
+        printf '%s/inventory-api@%s\n' "$REGISTRY_SERVER" "$api_digest" > "{{.LOCAL}}/api-image.txt"
+        jq -n --arg image_uri "$REGISTRY_SERVER/inventory-agent@$agent_digest" \
+          '{image_uri: $image_uri}' > "{{.LOCAL}}/agent-image.tfvars.json"
+
+  api:
+    desc: Deploy the inventory API using its built digest and Terraform-derived network
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+    env:
+      KUBECONFIG: *kubeconfig
+      API_IP: *api-ip
+    cmds:
+      - task: context
+      - |
+        set -eu
+        api_image=$(cat "{{.LOCAL}}/api-image.txt")
+        sed \
+          -e "s|\${API_IMAGE}|$api_image|g" \
+          -e "s|\${API_IP}|$API_IP|g" \
+          -e 's|${API_SUBNET}|{{(fromJson .PLATFORM).api_subnet}}|g' \
+          manifest/inventory.yaml > "{{.LOCAL}}/inventory.yaml"
+        kubectl apply --server-side --field-manager=inventory-demo -f "{{.LOCAL}}/inventory.yaml"
+      - kubectl -n inventory-demo rollout status deployment/inventory-api --timeout=300s
+      - |
+        set -eu
+        for attempt in $(seq 1 60); do
+          kubectl -n inventory-demo get service inventory-api -o json > "{{.LOCAL}}/service.json"
+          if jq -e --arg ip "$API_IP" '[.status.loadBalancer.ingress[]?.ip] == [$ip]' "{{.LOCAL}}/service.json"; then
+            exit 0
+          fi
+          sleep 5
+        done
+        echo "Inventory load balancer did not receive expected IP $API_IP." >&2
+        exit 1
+
+  agent:
+    desc: Register/version the built agent in Foundry using the separate Terraform state
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+    cmds:
+      - task: context
+      - terraform -chdir=agent init -input=false
+      - terraform -chdir=agent workspace select -or-create "{{.WORKSPACE}}"
+      - terraform -chdir=agent apply -auto-approve -compact-warnings
+          -var-file="{{.LOCAL}}/agent-image.tfvars.json"
+
+  access:
+    desc: Assign Foundry model/project access to the agent instance managed identity
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+    env:
+      SUBSCRIPTION_ID: *subscription
+      PROJECT_ENDPOINT: &project-endpoint '{{(fromJson .PLATFORM).project_endpoint}}'
+      AGENT_NAME: &agent-name '{{(fromJson .PLATFORM).agent_name}}'
+    cmds:
+      - task: context
+      - |
+        set -eu
+        az rest --method GET --resource https://ai.azure.com \
+          --url "$PROJECT_ENDPOINT/agents/$AGENT_NAME?api-version=v1" -o json > "{{.LOCAL}}/agent.json"
+        principal=$(jq -erj '.instance_identity.principal_id | select(type == "string" and length > 0)' "{{.LOCAL}}/agent.json")
+        az role assignment create --subscription "$SUBSCRIPTION_ID" \
+          --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+          --role "Cognitive Services OpenAI User" --scope "{{(fromJson .PLATFORM).foundry_id}}"
+        az role assignment create --subscription "$SUBSCRIPTION_ID" \
+          --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+          --role "Foundry User" --scope "{{(fromJson .PLATFORM).project_id}}"
+        echo "Agent access assigned. Allow Entra propagation before invoking."
+
+  setup:
+    desc: Install only the local agent-demo and offline-test dependencies
+    cmds:
+      - test -f "{{.VENV_PYTHON}}" || python -m venv "{{.SRC}}/.venv"
+      - '"{{.VENV_PYTHON}}" -m pip install -r "{{.SRC}}/requirements-dev.txt"'
 
   ask:
-    desc: Ask the deployed agent (task ask -- your question)
-    requires:
-      vars: [CLI_ARGS]
+    desc: Exercise the deployed agent (task ask -- your question)
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
     env:
+      FOUNDRY_PROJECT_ENDPOINT: '{{(fromJson .PLATFORM).project_endpoint}}'
+      AGENT_NAME: '{{(fromJson .PLATFORM).agent_name}}'
       DEMO_QUESTION: '{{.CLI_ARGS}}'
     cmds:
-      - '{{.PYTHON}} scripts/demo.py ask'
+      - task: context
+      - terraform -chdir=agent workspace select "{{.WORKSPACE}}"
+      - task: setup
+      - |
+        AGENT_VERSION="$(terraform -chdir=agent output -raw agent_version)"
+        AGENT_IMAGE="$(terraform -chdir=agent output -raw agent_image)"
+        export AGENT_VERSION AGENT_IMAGE
+        "{{.VENV_PYTHON}}" "{{.SRC}}/demo.py"
 
   inspect:
-    desc: Show the connected cluster, agent version, sandbox nodes, pods, and API logs
+    desc: Show Terraform outputs, Foundry agent status, AKS workloads, and API logs
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local
+    env:
+      KUBECONFIG: *kubeconfig
+      PROJECT_ENDPOINT: *project-endpoint
+      AGENT_NAME: *agent-name
     cmds:
-      - '{{.PYTHON}} scripts/demo.py inspect'
+      - task: creds
+      - terraform output -json platform
+      - az rest --method GET --resource https://ai.azure.com
+          --url "$PROJECT_ENDPOINT/agents/$AGENT_NAME?api-version=v1"
+      - kubectl get nodes -L agentpool,agents.ai.azure.com/sandbox-node
+      - kubectl get pods -A -o wide
+      - kubectl -n foundry-system get service foundry-router
+      - kubectl -n inventory-demo get service inventory-api
+      - kubectl -n inventory-demo logs deployment/inventory-api --tail=30
+
+  models:
+    desc: Show gpt-5.5-mini versions/SKUs in the selected workspace region
+    vars:
+      REGION:
+        sh: terraform workspace show
+    preconditions:
+      - sh: test "{{.REGION}}" != default
+        msg: Select a region workspace with task up -- region first.
+    cmds:
+      - az cognitiveservices model list --location "{{.REGION}}"
+          --query "[?model.name=='gpt-5.5-mini'].model.{version:version,skus:skus[].name}" -o json
 
   check:
-    desc: Run offline unit tests and Terraform formatting/schema checks
+    desc: Run offline application tests, invocation tamper checks, and Terraform schema checks
     cmds:
-      - '{{.PYTHON}} scripts/demo.py check'
+      - task: setup
+      - '"{{.VENV_PYTHON}}" -m unittest discover -s "{{.SRC}}/tests" -v'
+      - '"{{.VENV_PYTHON}}" "{{.SRC}}/tests/tamper.py"'
+      - terraform fmt -check -recursive
+      - terraform init -backend=false -input=false
+      - terraform validate
+      - terraform -chdir=agent init -backend=false -input=false
+      - terraform -chdir=agent validate
+
+  down:
+    desc: Destroy agent registration first, then this workspace platform (Terraform approval)
+    prompt: This destroys the selected demo workspace. Continue?
+    cmds:
+      - task: context
+      - terraform -chdir=agent workspace select "{{.WORKSPACE}}"
+      - terraform -chdir=agent destroy
+          -var-file="{{.LOCAL}}/agent-image.tfvars.json"
+      - terraform destroy -var "region={{.WORKSPACE}}"
+    vars:
+      PLATFORM: *platform
+      WORKSPACE: *workspace
+      LOCAL: *local

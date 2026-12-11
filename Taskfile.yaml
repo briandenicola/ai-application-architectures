@@ -8,9 +8,9 @@ env:
 
 includes:
   hosted-aks:
-    taskfile: ./src/hosted-agents-aks/Taskfile.yaml
+    taskfile: ./infrastructure/hosted-agents-aks/Taskfile.yaml
     internal: false
-    dir: ./src/hosted-agents-aks/
+    dir: ./infrastructure/hosted-agents-aks/
 
   docintel: 
     taskfile: ./infrastructure/document-intelligence/Taskfile.yaml

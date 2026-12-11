@@ -42,7 +42,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   workload_identity_enabled    = true
   azure_policy_enabled         = true
   local_account_disabled       = true
-  run_command_enabled          = false
+  run_command_enabled          = true
   cost_analysis_enabled        = var.sku_tier != "Free"
   image_cleaner_enabled        = true
   image_cleaner_interval_hours = 48

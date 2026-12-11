@@ -1,262 +1,215 @@
 # Foundry hosted agents on your own AKS
 
-A code-only demo of the [December 2026 BYO-AKS public preview](https://devblogs.microsoft.com/foundry/hosted-agents-on-your-own-aks-public-preview/).
-You run the Task targets below; authoring this sample does not create resources.
+Task sets up and deploys the environment. Terraform owns Azure resources.
+[`demo.py`](../../src/hosted_agents/aks/demo.py) only exercises the deployed agent.
+There is no `.env` file to maintain and no Python deployment wrapper.
 
-## What the audience sees
+## Run
 
-Ask **"How many WIDGET-001 units do we have?"** through the Foundry endpoint.
-Foundry starts the containerized Microsoft Agent Framework agent on your AKS
-sandbox pool. The agent obtains an Entra token using its own Foundry agent
-identity and calls an HTTPS inventory API through an **internal** AKS load
-balancer. The response includes a real API pod name and a per-call ID that
-you match against Kubernetes logs.
+Sign in to Azure CLI and select the intended subscription. From the repository root:
 
 ```text
-Presenter / client
-    | Entra-authenticated Foundry Responses API
-    v
-Foundry Agent Service               Microsoft-managed control plane
-    | authenticated routing
-    v
-Your AKS cluster
-    foundry-system                 Foundry-installed platform components
-    sandbox user pool              Azure Linux + Kata VM isolation
-        hosted inventory agent
-            | HTTPS + Entra agent identity token
-            v
-    internal load balancer         10.42.1.4:443; no public API ingress
-        inventory-api              system pool; synthetic data only
+task hosted-aks:up
+task hosted-aks:deploy
+task hosted-aks:ask -- How many WIDGET-001 units do we have?
+task hosted-aks:inspect
 ```
 
-The **agent compute** and inventory API run on your cluster. Model inference
-still runs on the selected Foundry model deployment, not on AKS. Foundry owns
-the hosted-agent deployment and session lifecycle; this is not a custom agent
-Deployment that bypasses Foundry.
+Or run `task up`, `task deploy`, and so on from this directory.
+`up` defaults to `canadacentral`; `task hosted-aks:up -- eastus2` creates/selects
+that region's Terraform workspace. Subsequent tasks use the selected workspace.
+`up` and agent deployment use Terraform auto-approval, matching the existing
+Task workflow: inspect the commands/plan before executing.
 
-## Layout
+Required tools: Task 3.45+, Terraform 1.7+, Azure CLI, kubectl, Azure kubelogin,
+OpenSSL 3, jq, Git, Python 3.13+, and the POSIX utilities used explicitly in
+Taskfile (`sed`, `cmp`, `seq`, `cp`, `cat`, `mkdir`). No local Docker
+daemon or azd is needed. Task executes the inline shell commands; these are
+not PowerShell scripts.
 
-| Path | Purpose |
+Azure prerequisites are BYO-AKS preview availability, regional AKS/Kata
+capacity and model quota, and Azure resource/RBAC creation permissions.
+There is no custom API app registration, Microsoft Graph grant, or directory
+administrator prerequisite. Foundry and AKS use their platform-managed identities.
+
+## Conventions, not environment configuration
+
+| Value | Derived from |
 | --- | --- |
-| `infra/` | Standalone Terraform: network, AKS, sandbox pool, ACR, hosting/workload identities, session storage, Foundry account/project/model, Entra API registration |
-| `release/` | Separate Terraform state for the logical hosted agent and its image digest |
-| `agent/` | Python Agent Framework Responses server and inventory tool |
-| `api/` | Synthetic inventory with Entra JWT and application-role authorization |
-| `k8s/` | Inventory API Deployment and private load-balancer Service |
-| `scripts/demo.py` | Operator-run orchestration, image builds, certificates, release checks, API role assignment, invocation, inspection |
-| `tests/` | Unit checks and in-memory authorization mutations; no Azure calls |
+| Subscription/tenant/operator | Active Azure CLI identity, through Terraform provider client configuration |
+| Region | Terraform workspace, selected by `up` |
+| Resource names | Existing `random_pet` + `random_id` convention |
+| Operator API-server allowlist | Terraform HTTP public-IPv4 discovery |
+| Cluster/VNet/identities | The demo-local `modules` AKS implementation and its outputs |
+| API subnet/address | Reserved subnet 2 of the module's generated VNet; host 4 |
+| ACR name/server, project endpoint | Terraform `platform` output |
+| Model | `gpt-5.5-mini`, OpenAI format, GlobalStandard, capacity 10 |
+| Model version | Newest non-deprecated regional catalog version supporting GlobalStandard, resolved during Terraform plan |
+| Image tags | Git commit SHA |
+| Deployed images | ACR-resolved immutable SHA-256 digests |
+| Agent name, model deployment, API URL | Platform Terraform outputs |
+| Agent version/image for invocation | Agent Terraform outputs in the matching region workspace |
 
-This adapts the conventions in
-[`kubernetes/aks/basic`](https://github.com/briandenicola/kubernetes/tree/main/aks/basic)
-without depending on a sibling checkout or modifying that repository:
-generated `random_pet` + `random_id` names, Azure Linux, Entra-only cluster
-access, user-assigned cluster/kubelet identities, CNI Overlay, Cilium,
-OIDC, Workload Identity, and Task-driven Terraform.
+`task models` shows the model versions/SKUs Azure reports for the workspace
+region. A missing `gpt-5.5-mini` deployment option fails the Terraform plan
+explicitly; the demo does not silently change model or region. Model catalog
+availability is not a quota guarantee. "Latest" is resolved to a concrete version,
+not sent as the literal model version `latest`.
 
-Intentional preview differences:
+The existing Terraform VM/node-count/monitoring defaults remain in
+`variables.tf`. System nodes use its ephemeral-disk-capable
+`Standard_D4ads_v5` default. The separate sandbox pool uses `Standard_D8as_v5`
+with managed disks. There are no parallel Task defaults overriding those values.
 
-- **Standard**, not Free, AKS tier; a dedicated labeled **KataVmIsolation**
-  user pool with at least one node.
-- **Run Command enabled**, unlike the basic baseline. Foundry onboarding may
-  use it; the hosting identity receives both documented cluster-admin roles
-  before Foundry account creation.
-- A new Foundry account is connected to AKS **at creation**. This configuration
-  is immutable; an existing fully managed account cannot be converted.
-- Terraform runs **standalone**, not through `azd`. BYO-AKS doesn't currently
-  support Terraform provisioning through `azd`.
+## How AKS is associated with Foundry
 
-No commands in this demo directly manage the AKS node resource group.
+The connection is the **Foundry account's ARM configuration**, in
+[`foundry.tf`](foundry.tf):
 
-## Prerequisites and choices
+```hcl
+agentHostingConfigurations = [{
+  name                                = "aks"
+  hostingType                         = "ManagedCluster"
+  clusterResourceId                   = module.cluster.AKS_CLUSTER_ID
+  hostingManagementIdentityResourceId = azurerm_user_assigned_identity.hosting.id
+  workloadIdentityResourceId          = azurerm_user_assigned_identity.workload.id
+  storageAccountResourceId            = azurerm_storage_account.sessions.id
+}]
+```
 
-Install **Task**, **Python 3.13+**, **Terraform 1.6+**, **Azure CLI 2.80+**,
-**kubectl**, and **Azure kubelogin**. Docker and azd are not required:
-the operator's `deploy` task builds Linux/AMD64 containers remotely in ACR.
+`clusterResourceId` identifies **your cluster**, using the real module output.
+The hosting identity can read/manage the integration on that cluster, including
+extension installation and Run Command onboarding. Foundry installs and owns
+its runtime components in `foundry-system`, including `foundry-router`.
+The separate workload identity has access to the required session storage.
 
-Sign in to Azure CLI with the intended tenant. The subscription needs:
+The account/project, AKS cluster, registry, and storage are provisioned in the
+same subscription and region. Configure AKS hosting when creating the Foundry
+account; the preview hosting configuration cannot convert an existing
+fully-managed hosting account in place.
 
-- BYO-AKS preview availability, AKS/Kata VM capacity, and model quota in the
-  selected region. AKS, Foundry, ACR, and session storage use that same region
-  and subscription.
-- Resource provider registrations for AKS, Cognitive Services, Kubernetes
-  Configuration, Container Registry, Storage, Managed Identity, and Network
-  are automated by `up`. Complete any separate subscription/preview enablement
-  required by Microsoft before provisioning. The code cannot grant preview
-  access or quota.
-- **Owner**, or **Contributor** plus **Role Based Access Control Administrator**,
-  at subscription scope for infrastructure provisioning and role assignments.
-- Permission to create the Entra application and service principal, and to
-  grant its `Inventory.Read` application role to the Foundry-created agent
-  identity. Azure subscription Owner does **not** imply directory permissions.
-  For interactive delegated Microsoft Graph access, the role-assignment API
-  requires `AppRoleAssignment.ReadWrite.All` and `Application.Read.All`, plus
-  a supported directory administrator role (for example Cloud Application
-  Administrator). Tenant consent policy still applies. See
-  [Grant app roles to a service principal](https://learn.microsoft.com/graph/api/serviceprincipal-post-approleassignedto).
+The local AKS module is preserved, with these Foundry-specific changes:
 
-Application registration, service-principal creation, and the API application
-role assignment are automated. There are no passwords, API keys, connection
-strings, or manual app-registration steps. Directory permissions and
-administrative consent remain tenant-administrator prerequisites.
+- Standard control-plane tier rather than Free.
+- Run Command enabled for Foundry onboarding.
+- A separate Azure Linux user pool with `KataVmIsolation` and the
+  `agents.ai.azure.com/sandbox-node=true` label.
+- Hosting-management RBAC and the documented inbound HTTPS NSG rule.
 
-## Run it
+OIDC, Workload Identity, Entra RBAC, CNI Overlay, Cilium, generated networking,
+system-pool autoscaling, and the optional monitoring pattern remain in place.
+No commands directly manage the AKS node resource group.
 
-Work in this directory. Run `task setup` to create the virtual environment and
-`.env` without overwriting an existing file, then fill in the subscription,
-region, model name, and model version. The script refuses
-missing inputs; it does not assume regional availability. Choose a
-tool-capable model supported by `FoundryChatClient`; the GPT-OSS-specific
-chat-completions compatibility adapter from the Microsoft sample is **not**
-part of this demo.
+## What `azapi_data_plane_resource` does
 
-Review the suggested Kubernetes version and VM sizes in `.env.example`.
-The preview documentation currently qualifies AKS `1.36.3` and an Azure Linux
-Kata image at least `AKSAzureLinux-V3katagen2-202608.14.0`. Regional availability
-can change. `deploy` checks the cluster/pool configuration and image version
-before building images.
+[`agent/main.tf`](agent/main.tf) uses:
+
+```hcl
+resource "azapi_data_plane_resource" "agent" {
+  type      = "Microsoft.Foundry/agents@v1"
+  name      = local.platform.agent_name
+  parent_id = trimprefix(trimsuffix(local.platform.project_endpoint, "/"), "https://")
+  # body declares the hosted agent, image digest, protocol, CPU/memory, and environment.
+}
+```
+
+This calls the **Foundry project data-plane agent API**, under
+`https://<account>.services.ai.azure.com/api/projects/<project>/agents/<name>`.
+It creates/manages the logical agent and its versioned definition in Terraform
+state. The body tells Foundry which container digest to run and how to serve it.
+
+It **does not create AKS, associate AKS with Foundry, build a container, or apply
+a Kubernetes Deployment**. Foundry uses the account's AKS hosting connection
+above to place agent sessions on the sandbox pool. Updating the agent definition
+through this resource produces the release that Task/demo inspect and invoke.
+
+`azapi_resource` in the platform root manages ARM resources, such as the Foundry
+account/project/model. `azapi_data_plane_resource` in the agent root manages the
+agent **inside** that project.
+
+The two Terraform roots avoid a bootstrap cycle:
 
 ```text
-task setup
-task check
-task plan
-task up
-task deploy
-task ask -- How many WIDGET-001 units do we have?
-task inspect
+Platform Terraform -> ACR exists -> az acr build -> resolve image digest
+                   -> Agent Terraform -> Foundry runs sessions on connected AKS
 ```
 
-| Target | Effects when **you** run it |
+The agent root reads the platform's local state using `terraform_remote_state`
+and the same workspace. Task supplies the built digest automatically through an
+ignored generated tfvars file. It is not a user-maintained configuration file.
+No targeted Terraform applies or dummy initial images are used.
+
+## Task responsibilities
+
+All commands are visible in [`Taskfile.yaml`](Taskfile.yaml).
+
+| Target | Responsibility |
 | --- | --- |
-| `setup` | Creates `.venv`, installs local test/certificate dependencies, and copies `.env.example` if `.env` is absent. No Azure operations. |
-| `check` | Runs unit and mutation checks, Terraform format checks, and provider/schema validation. Provider initialization can download plugins; no Azure API calls. |
-| `plan` | Selects the configured CLI subscription, reads the operator token's object ID, discovers the operator's public IPv4 through ipify, and creates a Terraform plan. No resource apply. |
-| `up` | Registers any missing resource providers, recreates the plan, requires you to type `yes`, then applies infrastructure. |
-| `deploy` | Gets a **demo-local kubeconfig**, creates TLS material and Kubernetes secrets, builds two ACR images, deploys the private API, asks for Terraform release approval, waits for the captured version to be active, and assigns API access to the agent identity. |
-| `ask` | Creates a fresh session pinned to the captured candidate version, invokes it, and prints completed assistant text plus the session ID. This is a billable runtime operation. |
-| `inspect` | Reads nodes, pods, services, and recent synthetic API logs. No model invocation. |
+| `up` / `plan` / `apply` | Initialize/select workspace and run Terraform directly |
+| `creds` | Derive cluster details from state and create a workspace-local kubeconfig |
+| `deploy` | Run `creds`, `cluster-check`, `tls`, `build`, `api`, `agent`, `access` in order |
+| `cluster-check` | Check required cluster/pool settings, minimum Kata image, ready nodes, and router |
+| `tls` | OpenSSL private CA/server certificate, API TLS Secret, and additive Foundry CA trust |
+| `build` | Two remote `az acr build` calls using the application Dockerfiles; capture image digests |
+| `api` | Render/apply the API manifest and check rollout/private load-balancer IP |
+| `agent` | Apply the separate agent Terraform root in the matching workspace |
+| `access` | Grant the agent instance model/project access using Azure RBAC |
+| `ask` | Install local client dependencies and invoke `demo.py` with state-derived inputs |
+| `inspect` | Read Foundry agent status, nodes, pods, services, and API logs |
+| `check` | Run offline tests, in-memory invocation mutations, formatting, and Terraform provider/schema validation |
+| `down` | Destroy the matching agent state before the platform; requires Task and Terraform approval |
 
-From the repository root, the same targets are available as
-`task hosted-aks:setup`, `task hosted-aks:check`, and so on.
-If Python is installed as `python3`, append `PYTHON=python3` to Task commands.
-On a new subscription, `plan` stops if a required provider is unregistered;
-`up` registers it before presenting the plan. Terraform's implicit provider
-registration is disabled so a standalone plan cannot register providers.
+The agent's **instance identity** is distinct from the project, hosting, and
+storage identities. `access` reads `instance_identity.principal_id` from
+Foundry. It grants model access on the Foundry account and project access on the
+project. These are Azure RBAC assignments; no Microsoft Graph calls are made.
+Allow Entra propagation before invoking.
 
-Terraform states are local and separate for platform and release. This
-directory represents **one environment**; do not switch subscriptions or regions
-against an existing state. Use isolated working directories and a protected
-remote backend before adapting this for shared or production deployments.
-Keep the provider lockfiles generated by `check`/`plan` in source control after
-review. `.env`, plans, state, generated inputs, certificates, and release
-receipts are ignored.
+## Demo and trust boundary
 
-## Five-minute presentation
+```text
+Client -> Foundry Agent Service -> foundry-router on your AKS
+       -> VM-isolated agent session on sandbox pool
+       -> private HTTPS inventory API on system pool
+```
 
-1. **Show the boundary.** Explain that the Foundry API remains Microsoft-managed
-   while agent compute is on customer-owned AKS. Run `task inspect` and point to
-   the `sandbox` pool label and the internal inventory service address.
-2. **Perform a real tool call.** Run
-   `task ask -- How many WIDGET-001 units do we have?`
-   Expect `17`, `Seattle-demo`, an actual API pod name, and a call ID.
-3. **Prove it reached AKS.** Immediately run `task inspect`. Match the answer's
-   `call_id` with an `inventory_read` log entry. Its `caller_object_id` must
-   match the agent principal printed during `deploy`. Inspect pod placement on
-   the sandbox node separately; a successful answer alone does not prove
-   placement or VM isolation.
-4. **Show an honest edge case.** Ask about `WIDGET-002` (zero stock), then
-   `UNKNOWN-001` (404). Zero must not become "not found"; a failed lookup must
-   not become an invented quantity.
-5. **Show a second session.** Ask about `GADGET-001` and compare session IDs and
-   the corresponding sandbox pods. Foundry manages their lifecycle; the
-   five-minute idle timeout does not scale your AKS node pool to zero.
+Model inference stays in Foundry, not AKS. Foundry invocation and model access
+remain Entra-authenticated. The synthetic inventory API uses private networking
+and HTTPS, with **no application-level authentication or app registration**.
+Its response includes quantity, warehouse, actual API pod name, and a call ID
+for correlation with API logs.
 
-`ask` saves the completed response to `.demo/last-response.json`.
-Every call uses a **new** session; it does not demonstrate multi-turn memory.
-Session continuity and conversation history are distinct Foundry concepts.
-This walkthrough is not a Foundry quality evaluation or a load test.
+Ask about `WIDGET-001` (17 units), `WIDGET-002` (zero), and `UNKNOWN-001` (404).
+Match the returned call ID against `task inspect`. A successful answer alone
+does not prove Kata isolation; inspect the sandbox nodes/pod placement too.
+Each invocation creates a new session pinned to the Terraform agent version.
 
-## Identity, TLS, and networking
+Generated files live under ignored `.local/<workspace>`: kubeconfig, private CA
+signing key, server key/certificate, rendered manifest, image receipts, and REST
+payloads. Protect this directory with local permissions/ACLs. Only the public CA
+is copied to the agent build context. Existing/mismatched/expiring TLS material
+is not silently rotated. The Foundry additional-CA bundle is preserved and
+extended; application TLS verification stays enabled.
 
-The API registration requests **v2 access tokens**. The API validates the
-RS256 signature against tenant-specific Entra signing keys, issuer, tenant,
-audience, expiration, and the `Inventory.Read` application role. Delegated
-tokens are rejected. The agent uses `ManagedIdentityCredential`, which
-accesses Foundry's hosted-agent token service; it is **not** the project
-managed identity or the AKS hosting/workload identity.
+This is not a private-everywhere architecture: the API is private, but Foundry
+and ACR use public authenticated endpoints. Optional AKS monitoring remains
+available; no Foundry Application Insights integration or egress deny policy
+is claimed. Session storage is required by onboarding; memory snapshot support
+is not implied.
 
-`deploy` generates a 30-day private demo CA and server certificate for the
-internal load-balancer IP. Only the **public CA** enters the agent image.
-The server private key stays in ignored `.demo/tls.key` and the API namespace's
-TLS Secret; it is never a Terraform output. Protect `.demo` with local file
-permissions/ACLs. The CA signing key is not persisted.
+Run `task check` before provisioning. It installs local dependencies and
+initializes Terraform providers, which can download packages, but does not
+apply resources. The tamper runner checks completed-response, image-digest, and
+pinned-session validation in memory and records results under the application's
+ignored `.demo` directory.
+Existing local Terraform states are not migrated or deleted by this refactor.
+If the superseded source-tree infrastructure was previously applied, migrate
+its state deliberately before using a new root.
 
-The task also appends this public CA to the documented
-`foundry-system/egress-proxy-ca-bundle-extension` Secret, preserving existing
-bundle entries, so the platform proxy can validate the private API certificate.
-This is the only explicit modification to a Foundry-system resource; the
-demo does not deploy or replace Foundry's components. The agent preserves
-Foundry's injected runtime CA trust and adds the demo API CA. TLS verification
-is never disabled in the application clients. Kubernetes HTTPS health probes
-use kubelet's normal probe behavior, independently of application TLS clients.
+## References
 
-The API isn't exposed publicly, but this is **not** a private-everywhere
-architecture: Foundry runtime ingress uses the preview's public
-`foundry-router` path; the Foundry account and ACR are publicly reachable and
-Entra-authenticated, and storage has shared-key access disabled. There is no
-Azure Firewall, private endpoint deployment, deny-by-default egress policy,
-custom content-safety guardrail, or configured Application Insights connection.
-Use API console logs and Kubernetes placement for this demo; do not claim
-distributed tracing or enforced outbound allowlisting.
-
-The fixed, nonoverlapping demo CIDRs are in `infra/`. Change them consistently
-before using peering or an overlapping corporate network.
-
-## Validation and known preview failure modes
-
-The authoring session does not execute setup, builds, tests, or Azure operations.
-Run `task setup` and `task check` to establish the local baseline. The unit
-checks cover authentication failures, zero versus missing inventory, fixed tool
-destinations, error propagation, release image mismatches, and the distinction
-between a completed response and a successful HTTP request.
-
-`check` also deliberately disables the API role check, JWT audience check,
-and signature check **in memory**, verifies the corresponding tests fail,
-restores the original functions, and confirms those tests pass. It never
-rewrites source files. A successful run records actual results in
-`.demo/tamper-log.json`; until run, those guards are not tamper-verified.
-
-| Symptom | Action |
-| --- | --- |
-| Preview not enabled / unsupported region or SKU | Stop before retrying. Verify subscription enablement, regional support and quota with Microsoft. |
-| Foundry creation reports Run Command authorization failure | Check both hosting-identity cluster-admin roles and allow RBAC propagation. Inspect the failed resource; do not automatically delete or purge it. |
-| Graph returns 403 when assigning the API role | Correct tenant Graph consent/directory privileges. Do not assign access to the project identity as a workaround. |
-| API returns 401/403 just after deployment | Allow Entra role propagation, then invoke a fresh session with `task ask`. Inspect issuer/audience/role configuration if it persists. |
-| Agent reports a private API TLS error | Verify the API cert, public CA bundle, and the documented egress-proxy custom-CA configuration have propagated before starting another session. Do not turn verification off. |
-| `api-ca.pem` or TLS material is missing/expired | Restore the matching files or plan a coordinated certificate rotation and image redeployment; the script does not silently rotate trust. |
-| Image pull fails | Check both kubelet and project AcrPull assignments and the project registry connection. |
-| Candidate is failed or references another digest | Stop. Inspect that exact version; the workflow will not report it ready or invoke it. |
-| Public IP changed | Run `task up` to review and update only the operator API-server allowlist, then retry. |
-
-Initial resource readiness and successful Terraform writes do not establish
-runtime correctness. The presentation's matching API log, identity, response,
-and sandbox placement are the deployment acceptance evidence. Verify
-authorization with the unit/mutation checks and live access behavior before
-claiming the boundary is effective.
-
-There is deliberately **no cleanup target**: deleting this environment requires
-separate review and approval, including agent sessions, the Foundry account,
-the Entra API registration, and Terraform ownership. Deleting Azure resources
-alone does not remove a tenant app registration.
-
-## Sources
-
-- [Announcement](https://devblogs.microsoft.com/foundry/hosted-agents-on-your-own-aks-public-preview/)
-- [Official sample](https://github.com/Azure-Samples/foundry-hosted-agents-on-your-aks)
-- [AKS prerequisites](https://learn.microsoft.com/azure/foundry/agents/how-to/hosted-agent-own-aks-prerequisites)
-- [BYO-AKS networking](https://learn.microsoft.com/azure/foundry/agents/how-to/byo-aks-network-and-firewall-rules)
-- [Preview availability and limitations](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-own-aks-feature-availability)
-- [Foundry account hosting configuration](https://learn.microsoft.com/azure/templates/microsoft.cognitiveservices/accounts)
-- [Standalone Terraform hosted-agent deployment](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent-terraform)
-- [Hosted-agent identity/token service](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-token-service)
-- [Session version pinning](https://learn.microsoft.com/azure/foundry/agents/how-to/manage-hosted-sessions)
-- [Custom proxy CA trust](https://learn.microsoft.com/azure/foundry/agents/how-to/byo-aks-network-and-firewall-rules#configure-outbound-traffic)
+- [BYO-AKS announcement](https://devblogs.microsoft.com/foundry/hosted-agents-on-your-own-aks-public-preview/)
+- [AKS requirements](https://learn.microsoft.com/azure/foundry/agents/how-to/hosted-agent-own-aks-prerequisites)
+- [Foundry-to-AKS onboarding and agent model access](https://learn.microsoft.com/azure/foundry/agents/quickstarts/quickstart-hosted-agent-own-aks)
+- [AzAPI data-plane resource](https://registry.terraform.io/providers/Azure/azapi/latest/docs/resources/data_plane_resource)
+- [Editable diagram](../../assets/foundry-hosted-agents-aks.excalidraw) and [SVG](../../assets/foundry-hosted-agents-aks.svg)

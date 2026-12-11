@@ -35,10 +35,6 @@ spec:
             - name: https
               containerPort: 8443
           env:
-            - name: TENANT_ID
-              value: "${TENANT_ID}"
-            - name: API_CLIENT_ID
-              value: "${API_CLIENT_ID}"
             - name: POD_NAME
               valueFrom:
                 fieldRef:

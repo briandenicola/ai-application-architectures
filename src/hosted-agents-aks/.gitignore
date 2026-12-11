@@ -1,9 +1,0 @@
-.env
-.venv/
-.demo/
-agent/api-ca.pem
-*.tfplan
-*.auto.tfvars.json
-!release/
-!infra/.terraform.lock.hcl
-!release/.terraform.lock.hcl

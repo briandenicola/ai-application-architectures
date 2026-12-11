@@ -3,7 +3,6 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx
@@ -20,9 +19,6 @@ from main import app
 class InventoryTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
-        self.authorize = patch("main.authorize", return_value="synthetic-agent-object-id")
-        self.authorize.start()
-        self.addCleanup(self.authorize.stop)
         self.environment = patch.dict(os.environ, {"POD_NAME": "inventory-api-test"})
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -50,25 +46,20 @@ class InventoryTests(unittest.TestCase):
 
 class ToolTests(unittest.TestCase):
     def setUp(self):
-        self.credential = Mock()
-        self.credential.get_token.return_value = SimpleNamespace(token="synthetic-test-token")
-        self.tool = InventoryTool(
-            self.credential, "https://10.42.1.4", "api://synthetic-inventory/.default"
-        )
+        self.tool = InventoryTool("https://10.42.1.4")
 
-    def test_rejects_path_injection_before_requesting_a_token(self):
+    def test_rejects_path_injection(self):
         for sku in ("../healthz", "WIDGET/001", "https://example.com", ""):
             with self.subTest(sku=sku), self.assertRaises(ValueError):
                 self.tool.get_inventory(sku)
-        self.credential.get_token.assert_not_called()
 
-    def test_calls_fixed_https_endpoint_with_agent_token_and_correlation(self):
+    def test_calls_fixed_https_endpoint_without_requiring_api_credentials(self):
         with patch("inventory.ssl.create_default_context"), patch("inventory.httpx.Client") as factory:
             client = factory.return_value.__enter__.return_value
 
             def lookup(url, headers):
                 self.assertEqual(url, "https://10.42.1.4/inventory/WIDGET-001")
-                self.assertEqual(headers["Authorization"], "Bearer synthetic-test-token")
+                self.assertNotIn("Authorization", headers)
                 response = Mock()
                 response.json.return_value = {
                     "sku": "WIDGET-001", "call_id": headers["X-Demo-Call-Id"], "quantity": 17,
@@ -78,7 +69,6 @@ class ToolTests(unittest.TestCase):
             client.get.side_effect = lookup
             result = json.loads(self.tool.get_inventory("WIDGET-001"))
             self.assertEqual(result["quantity"], 17)
-            self.credential.get_token.assert_called_once_with("api://synthetic-inventory/.default")
             self.assertFalse(factory.call_args.kwargs["follow_redirects"])
 
     def test_propagates_api_failure_instead_of_inventing_inventory(self):

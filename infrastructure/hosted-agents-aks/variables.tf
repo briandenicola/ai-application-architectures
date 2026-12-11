@@ -29,7 +29,7 @@ variable "node_count" {
 variable "tags" {
   description = "Application tag applied to the environment"
   type        = string
-  default     = "Basic AKS Cluster"
+  default     = "Foundry with AKS Cluster Hosting"
 }
 
 variable "enable_managed_offerings" {

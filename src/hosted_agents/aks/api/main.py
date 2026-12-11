@@ -7,8 +7,6 @@ from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException
 
-from auth import authorize
-
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Synthetic AKS inventory", docs_url=None, redoc_url=None, openapi_url=None)
@@ -28,10 +26,8 @@ def health():
 @app.get("/inventory/{sku}")
 def inventory(
     sku: str,
-    authorization: Annotated[str | None, Header()] = None,
     x_demo_call_id: Annotated[str | None, Header()] = None,
 ):
-    caller = authorize(authorization)
     if not re.fullmatch(r"[A-Z][A-Z0-9-]{0,39}", sku):
         raise HTTPException(400, "Invalid SKU.")
     if sku not in INVENTORY:
@@ -45,7 +41,6 @@ def inventory(
         **INVENTORY[sku],
         "synthetic": True,
         "api_pod": os.environ["POD_NAME"],
-        "caller_object_id": caller,
         "call_id": call_id,
     }
     logger.info("inventory_read %s", json.dumps(result))

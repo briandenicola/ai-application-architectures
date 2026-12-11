@@ -12,11 +12,7 @@ from inventory import InventoryTool
 def main():
     logging.basicConfig(level=logging.INFO)
     with ManagedIdentityCredential() as credential:
-        inventory = InventoryTool(
-            credential,
-            os.environ["INVENTORY_API_URL"],
-            os.environ["INVENTORY_API_SCOPE"],
-        )
+        inventory = InventoryTool(os.environ["INVENTORY_API_URL"])
         client = FoundryChatClient(
             project_endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"],
             model=os.environ["AZURE_AI_MODEL_DEPLOYMENT_NAME"],

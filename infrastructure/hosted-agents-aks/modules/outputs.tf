@@ -42,3 +42,19 @@ output "VNET_CIDR" {
   value     = local.vnet_cidr
   sensitive = false
 }
+
+output "AKS_NODES_SUBNET_ID" {
+  value = azurerm_subnet.nodes.id
+}
+
+output "AKS_NSG_NAME" {
+  value = azurerm_network_security_group.this.name
+}
+
+output "AKS_KUBELET_PRINCIPAL_ID" {
+  value = azurerm_user_assigned_identity.aks_kubelet_identity.principal_id
+}
+
+output "AKS_KUBERNETES_VERSION" {
+  value = azurerm_kubernetes_cluster.this.current_kubernetes_version
+}

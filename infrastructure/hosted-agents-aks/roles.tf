@@ -6,9 +6,15 @@ resource "azurerm_role_assignment" "hosting_cluster" {
     "Azure Kubernetes Service Cluster Admin Role",
     "Azure Kubernetes Service RBAC Cluster Admin"
   ])
-  scope                = azurerm_kubernetes_cluster.this.id
+  scope                = module.cluster.AKS_CLUSTER_ID
   role_definition_name = each.value
   principal_id         = azurerm_user_assigned_identity.hosting.principal_id
+}
+
+resource "azurerm_role_assignment" "kubelet_pull" {
+  scope                = azurerm_container_registry.this.id
+  role_definition_name = "AcrPull"
+  principal_id         = module.cluster.AKS_KUBELET_PRINCIPAL_ID
 }
 
 resource "azurerm_role_assignment" "hosting_federation" {

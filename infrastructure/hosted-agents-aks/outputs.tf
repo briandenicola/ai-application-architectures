@@ -21,7 +21,24 @@ output "AKS_OIDC_ISSUER_URL" {
   value       = module.cluster.AKS_OIDC_ISSUER_URL
 }
 
-output "agent_version" {
-  description = "Candidate version; demo.py separately waits for active and verifies the digest."
-  value       = tostring(azapi_data_plane_resource.agent.output.versions.latest.version)
+output "platform" {
+  description = "Nonsecret deployment conventions consumed directly by Task and the agent Terraform root."
+  value = {
+    subscription_id  = data.azurerm_client_config.current.subscription_id
+    tenant_id        = data.azurerm_client_config.current.tenant_id
+    location         = local.location
+    resource_group   = module.cluster.AKS_RESOURCE_GROUP
+    cluster_name     = module.cluster.AKS_CLUSTER_NAME
+    cluster_id       = module.cluster.AKS_CLUSTER_ID
+    foundry_id       = azapi_resource.foundry.id
+    project_id       = azapi_resource.project.id
+    project_endpoint = local.project_endpoint
+    registry_name    = azurerm_container_registry.this.name
+    registry_server  = azurerm_container_registry.this.login_server
+    model_deployment = azapi_resource.model.name
+    model_version    = local.model_version
+    api_ip           = local.api_ip
+    api_subnet       = azurerm_subnet.inventory.name
+    agent_name       = "aks-inventory-assistant"
+  }
 }

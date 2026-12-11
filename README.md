@@ -3,8 +3,8 @@ _or how I understand Agentic Applications as of 10/2025_
 
 ## Demos
 
-- [Foundry hosted agents on your own AKS cluster](./src/hosted-agents-aks/README.md):
-  a containerized agent calls an Entra-authenticated, private synthetic inventory API
+- [Foundry hosted agents on your own AKS cluster](./infrastructure/hosted-agents-aks/README.md):
+  a containerized agent calls a private HTTPS synthetic inventory API
   on AKS. Terraform and Task drive the operator-run workflow.
 
 # Introduction

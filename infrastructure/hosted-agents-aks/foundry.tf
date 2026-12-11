@@ -17,7 +17,7 @@ resource "azapi_resource" "foundry" {
       agentHostingConfigurations = [{
         name                                = "aks"
         hostingType                         = "ManagedCluster"
-        clusterResourceId                   = azurerm_kubernetes_cluster.this.id
+        clusterResourceId                   = module.cluster.AKS_CLUSTER_ID
         hostingManagementIdentityResourceId = azurerm_user_assigned_identity.hosting.id
         workloadIdentityResourceId          = azurerm_user_assigned_identity.workload.id
         storageAccountResourceId            = azurerm_storage_account.sessions.id
@@ -28,7 +28,8 @@ resource "azapi_resource" "foundry" {
     azurerm_kubernetes_cluster_node_pool.sandbox,
     azurerm_role_assignment.hosting_cluster,
     azurerm_role_assignment.hosting_federation,
-    azurerm_role_assignment.workload_storage
+    azurerm_role_assignment.workload_storage,
+    azurerm_network_security_rule.foundry
   ]
 }
 
@@ -69,9 +70,13 @@ resource "azapi_resource" "registry_connection" {
   body = {
     properties = {
       category      = "ContainerRegistry"
-      authType      = "ProjectManagedIdentity"
+      authType      = "ManagedIdentity"
       target        = azurerm_container_registry.this.login_server
       isSharedToAll = false
+      credentials = {
+        clientId   = azapi_resource.project.output.identity.principalId
+        resourceId = azurerm_container_registry.this.id
+      }
       metadata = {
         ApiType    = "Azure"
         ResourceId = azurerm_container_registry.this.id
@@ -91,10 +96,17 @@ resource "azapi_resource" "model" {
     }
     properties = {
       model = {
-        format  = local.model_format
+        format  = "OpenAI"
         name    = local.model_name
         version = local.model_version
       }
+      versionUpgradeOption = "OnceCurrentVersionExpired"
+    }
+  }
+  lifecycle {
+    precondition {
+      condition     = local.model_version != null
+      error_message = "No deployable gpt-5.5-mini GlobalStandard version was returned for this subscription/region. Run task models to inspect availability; no substitute model is selected."
     }
   }
 }

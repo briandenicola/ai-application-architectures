@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.6, < 2.0"
+  required_version = ">= 1.7, < 2.0"
   required_providers {
     azapi = {
       source  = "Azure/azapi"
@@ -9,9 +9,11 @@ terraform {
 }
 
 data "terraform_remote_state" "platform" {
-  backend = "local"
+  backend   = "local"
+  workspace = terraform.workspace
   config = {
-    path = "${path.module}/../infra/terraform.tfstate"
+    path          = "${path.module}/../terraform.tfstate"
+    workspace_dir = "${path.module}/../terraform.tfstate.d"
   }
 }
 
@@ -35,10 +37,10 @@ variable "image_uri" {
 
 resource "azapi_data_plane_resource" "agent" {
   type      = "Microsoft.Foundry/agents@v1"
-  name      = "aks-inventory-assistant"
+  name      = local.platform.agent_name
   parent_id = trimprefix(trimsuffix(local.platform.project_endpoint, "/"), "https://")
   body = {
-    name = "aks-inventory-assistant"
+    name = local.platform.agent_name
     definition = {
       kind                    = "hosted"
       container_configuration = { image = var.image_uri }
@@ -47,10 +49,11 @@ resource "azapi_data_plane_resource" "agent" {
       protocol_versions       = [{ protocol = "responses", version = "2.0.0" }]
       environment_variables = {
         PYTHONNOUSERSITE               = "1"
+        FOUNDRY_PROJECT_ENDPOINT       = local.platform.project_endpoint
         AZURE_AI_MODEL_DEPLOYMENT_NAME = local.platform.model_deployment
         INVENTORY_API_URL              = "https://${local.platform.api_ip}"
-        INVENTORY_API_SCOPE            = "api://${local.platform.api_client_id}/.default"
       }
+
       session_configuration = { idle_timeout_seconds = 300 }
     }
   }
@@ -58,6 +61,9 @@ resource "azapi_data_plane_resource" "agent" {
 }
 
 output "agent_version" {
-  description = "Candidate version; demo.py separately waits for active and verifies the digest."
-  value       = tostring(azapi_data_plane_resource.agent.output.versions.latest.version)
+  value = tostring(azapi_data_plane_resource.agent.output.versions.latest.version)
+}
+
+output "agent_image" {
+  value = var.image_uri
 }
