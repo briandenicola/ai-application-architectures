@@ -45,8 +45,3 @@ resource "azurerm_kubernetes_cluster_node_pool" "sandbox" {
   tags = local.tags
 }
 
-resource "azurerm_role_assignment" "cluster_admin" {
-  scope                = module.cluster.AKS_CLUSTER_ID
-  role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
-  principal_id         = data.azurerm_client_config.current.object_id
-}
