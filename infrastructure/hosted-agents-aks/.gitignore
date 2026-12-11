@@ -1,0 +1,5 @@
+.local/
+*.tfplan
+!agent/
+!.terraform.lock.hcl
+!agent/.terraform.lock.hcl

@@ -1,0 +1,47 @@
+module "cluster" {
+  source                             = "./modules"
+  region                             = var.region
+  authorized_ip_ranges               = local.authorized_ip_ranges
+  resource_name                      = local.resource_name
+  tags                               = var.tags
+  kubernetes_version                 = null
+  sdlc_environment                   = local.environment_type
+  vm_sku                             = var.vm_size
+  vm_os                              = "AzureLinux"
+  os_disk_type                       = "Ephemeral"
+  node_count                         = var.node_count
+  zones                              = []
+  enable_mesh                        = false
+  sku_tier                           = "Standard"
+  enable_nat_gateway                 = false
+  enable_advanced_networking         = false
+  enable_container_insights          = var.enable_managed_offerings
+  enable_monitor_metrics             = var.enable_managed_offerings
+  enable_diagnostics                 = var.enable_managed_offerings
+  enable_defender                    = false
+  automatic_channel_upgrade          = "stable"
+  node_os_channel_upgrade            = "NodeImage"
+  msi_auth_for_monitoring_enabled    = true
+  azurerm_log_analytics_workspace_id = var.enable_managed_offerings ? azurerm_log_analytics_workspace.this[0].id : null
+}
+
+resource "azurerm_kubernetes_cluster_node_pool" "sandbox" {
+  name                  = "sandbox"
+  kubernetes_cluster_id = module.cluster.AKS_CLUSTER_ID
+  mode                  = "User"
+  node_count            = 1
+  vm_size               = "Standard_D8as_v5"
+  os_sku                = "AzureLinux"
+  workload_runtime      = "KataVmIsolation"
+  os_disk_type          = "Managed"
+  vnet_subnet_id        = module.cluster.AKS_NODES_SUBNET_ID
+  orchestrator_version  = module.cluster.AKS_KUBERNETES_VERSION
+  node_labels = {
+    "agents.ai.azure.com/sandbox-node" = "true"
+  }
+  upgrade_settings {
+    max_surge = "1"
+  }
+  tags = local.tags
+}
+

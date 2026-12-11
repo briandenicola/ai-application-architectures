@@ -1,0 +1,3 @@
+.venv/
+.demo/
+agent/api-ca.pem

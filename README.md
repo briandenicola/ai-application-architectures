@@ -1,6 +1,12 @@
 # Title: The Godfather of AI: A Cinematic Analogy for Modern AI Orchestration 
 _or how I understand Agentic Applications as of 10/2025_
 
+## Demos
+
+- [Foundry hosted agents on your own AKS cluster](./infrastructure/hosted-agents-aks/README.md):
+  a containerized agent calls a private HTTPS synthetic inventory API
+  on AKS. Terraform and Task drive the operator-run workflow.
+
 # Introduction
 In the fast-evolving world of AI, understanding the architecture behind intelligent systems can be daunting. But what if we could explain it using one of the most iconic films of all time? Enter The Godfather — a cinematic masterpiece that, surprisingly, offers a perfect metaphor for how orchestrated AI systems work today. 
 
