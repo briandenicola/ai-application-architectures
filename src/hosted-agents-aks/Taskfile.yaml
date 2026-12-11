@@ -1,0 +1,50 @@
+version: '3'
+
+dotenv: ['.env']
+
+vars:
+  PYTHON: '{{.PYTHON | default "python"}}'
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  setup:
+    desc: Create a local Python virtual environment and install demo dependencies
+    cmds:
+      - '{{.PYTHON}} scripts/demo.py setup'
+
+  plan:
+    desc: Check inputs and preview the Terraform infrastructure changes
+    cmds:
+      - '{{.PYTHON}} scripts/demo.py plan'
+
+  up:
+    desc: Provision the demo infrastructure, with Terraform approval
+    cmds:
+      - '{{.PYTHON}} scripts/demo.py up'
+
+  deploy:
+    desc: Build images in ACR, deploy the API and hosted agent, and grant API access
+    cmds:
+      - '{{.PYTHON}} scripts/demo.py deploy'
+
+  ask:
+    desc: Ask the deployed agent (task ask -- your question)
+    requires:
+      vars: [CLI_ARGS]
+    env:
+      DEMO_QUESTION: '{{.CLI_ARGS}}'
+    cmds:
+      - '{{.PYTHON}} scripts/demo.py ask'
+
+  inspect:
+    desc: Show the connected cluster, agent version, sandbox nodes, pods, and API logs
+    cmds:
+      - '{{.PYTHON}} scripts/demo.py inspect'
+
+  check:
+    desc: Run offline unit tests and Terraform formatting/schema checks
+    cmds:
+      - '{{.PYTHON}} scripts/demo.py check'

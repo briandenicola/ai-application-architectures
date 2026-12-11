@@ -1,0 +1,4 @@
+cryptography>=46,<48
+fastapi>=0.115,<1
+httpx>=0.28,<1
+PyJWT[crypto]>=2.10,<3

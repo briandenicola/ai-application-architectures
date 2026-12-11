@@ -7,6 +7,11 @@ env:
   DEFAULT_REGION: "eastus2"
 
 includes:
+  hosted-aks:
+    taskfile: ./src/hosted-agents-aks/Taskfile.yaml
+    internal: false
+    dir: ./src/hosted-agents-aks/
+
   docintel: 
     taskfile: ./infrastructure/document-intelligence/Taskfile.yaml
     internal: false
